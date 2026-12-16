@@ -34,6 +34,14 @@ func TestPrivateChatGuideBootstrapsFreshChatWithoutSecrets(t *testing.T) {
 		"current capabilities override historical assumptions",
 		"Direct-capability failure never authorizes OpenClaw",
 		"WORKBENCH_CAPABILITIES.json",
+		"Mandatory active sprint continuity",
+		"A missing outbox receipt is pending, not a blocker",
+		"consume terminal results",
+		"Never duplicate an in-flight request",
+		"Stop at the owner-review boundary",
+		"observed execution limit",
+		"delayed intermediate result and terminal receipt consumption",
+		"Request submission alone is not acceptance",
 	} {
 		if !strings.Contains(strings.ToLower(guide), strings.ToLower(want)) {
 			t.Fatalf("private ChatGPT guide missing %q", want)
