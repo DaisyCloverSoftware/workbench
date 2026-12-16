@@ -29,10 +29,16 @@ prefix='DEV_RATING_DELETE_RECEIPT ';a=json.loads(op['output'].split(prefix,1)[1]
 print('PR183_PHYSICAL_DELETION_AND_PROTECTED_HASHES_PASS',json.dumps({'eventId':v['eventId'],'entityId':v['entityId'],'ratingEventsBefore':a['ratingEventsBefore'],'ratingEventsAfter':a['ratingEventsAfter'],'removedRows':a['removedRows'],'remainingScopedRows':sum(x['count'] for x in v['remaining'].values()),'protectedTablesMatched':len(v['protected']),'guardsEnabled':len(v['guards']),'cacheKeysRemaining':v['cacheKeysRemaining']}))
 PY
 k(){ if command -v k3s >/dev/null 2>&1;then sudo -n k3s kubectl "$@";else kubectl "$@";fi; }
-k -n rum-dev-isolated exec -i deployment/rum-api -c php-fpm -- php <<'PHP'
+# Resolve the address only from the independently pinned DEV database pod identity.
+[[ $(k get ns rum-dev-isolated -o 'jsonpath={.metadata.uid}') == 6804e79b-3000-42c1-b37e-f07a57252425 ]]||exit 78
+[[ $(k -n rum-dev-isolated get pod rum-data-postgres-0 -o 'jsonpath={.metadata.uid}') == 3ef7dbbb-5610-4405-a56f-85618070df4e ]]||exit 78
+expected_db_ip=$(k -n rum-dev-isolated get pod rum-data-postgres-0 -o 'jsonpath={.status.podIP}')
+[[ $expected_db_ip =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]||exit 78
+k -n rum-dev-isolated exec -i deployment/rum-api -c php-fpm -- php /dev/stdin "$expected_db_ip" <<'PHP'
 <?php
 require 'vendor/autoload.php';$app=require 'bootstrap/app.php';$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();use Illuminate\Support\Facades\DB;
-DB::transaction(function(){DB::statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');$i=DB::selectOne('SELECT current_database() AS db,inet_server_addr() AS server');if($i->db!=='rum'||$i->server!=='10.42.1.177')throw new RuntimeException('Not pinned isolated DEV');
+$expectedDbIp=$argv[1]??'';if(!filter_var($expectedDbIp,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4))throw new RuntimeException('Missing pinned DB identity');
+DB::transaction(function()use($expectedDbIp){DB::statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');$i=DB::selectOne('SELECT current_database() AS db,inet_server_addr() AS server');if($i->db!=='rum'||$i->server!==$expectedDbIp)throw new RuntimeException('Not pinned isolated DEV');
 foreach(['rating_events'=>'01m7x799g070af1g4je8hh468v','rating_reviews'=>'01m7x799gn390a9k1j5kqv90q8','rating_journey_entries'=>'01m7x6ez8tty0499rb6bbe7e6n','outbox_events'=>'01m7x799gsy8dgqefzcmyhhp97'] as $t=>$id)if(DB::table($t)->where('id',$id)->exists())throw new RuntimeException('Residual exact removed row '.$t);
 $main='01m7x6ez57zpsgbv486y9t0y9h';$person='01m0mw9hkbynssr7kbc0gk534j';$second='01m81mbmqvwr3d1nvfp9gkp3xf';$rating='01m81mdfc3af7x8xxn0mrvz1fq';$r=DB::table('rating_events')->where('id',$rating)->first();if(!$r||$r->target_entity_id!==$second)throw new RuntimeException('Protected second rating missing');$counts=[];foreach([$person,$main,$second] as $id)$counts[$id]=DB::table('rating_events')->where('target_entity_id',$id)->count();if($counts[$person]!==0||$counts[$main]!==0||$counts[$second]!==1)throw new RuntimeException('Unexpected per-entity rating counts');
 $edges=DB::table('entity_relationships')->whereIn('source_entity_id',[$person,$main,$second])->orWhereIn('target_entity_id',[$person,$main,$second])->orderBy('id')->get();if($edges->pluck('id')->all()!==['01m7x7kn332fqjxyj9b78zrmh0','01m81n8fsgxf1p52bw62e9rzyp'])throw new RuntimeException('Protected edges changed');echo 'PR183_EXACT_IDS_ABSENT_OTHER_RATING_AND_EDGES_PRESERVED '.json_encode(['ratingCounts'=>$counts,'protectedRatingId'=>$rating,'relationshipIds'=>$edges->pluck('id')->all()]).PHP_EOL;
