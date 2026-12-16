@@ -24,6 +24,14 @@ Never ask the user to copy prompts into another operator or become the terminal 
 
 For repository work, use `list_projects`, `ensure_github_project`, `list_files`, `search_text`, `read_file`, `apply_patch`, and `run_safe_command` as useful. ChatGPT, not an autonomous operator, owns commits, branches, pushes, PRs, reviews, merges, releases, CI and GitHub Actions.
 
+## Mandatory active sprint continuity
+
+An authorised sprint is a multi-operation engineering transaction. A missing outbox receipt is pending, not a blocker. Within active execution reconcile existing requests and exact heads, submit each operation once, poll its matching outbox, consume terminal results, and advance to the next authorised gate. Use bounded reviewed operations scripts for predetermined sequential steps and bounded waits; ChatGPT retains engineering decisions and visual review.
+
+Never duplicate an in-flight request. Reconcile competing executors before mutation. Preserve operation IDs, source commits, terminal exit status, evidence and next gate. Diagnose failures before retrying; an absent receipt is not permission to replay. Stop at the owner-review boundary, explicit safety or authority restriction, or an observed execution limit. Record the actual limit, not an assumed timeout. Do not substitute routine checkpoints or scheduled automation for active execution. OpenClaw remains owner-opt-in only.
+
+Acceptance requires a multi-operation workflow with a delayed intermediate result and terminal receipt consumption within the same active execution. Request submission alone is not acceptance.
+
 ## Relay freshness is part of execution
 
 `WORKBENCH_CAPABILITIES.json` describes the **currently deployed private relay**. A public Workbench release can be newer than the relay service that is publishing this file, so the live manifest must be checked before declaring a bounded operation unavailable.
