@@ -19,7 +19,7 @@ import (
 	"github.com/DaisyCloverSoftware/workbench/internal/core"
 )
 
-const relayVersion = "0.9.68"
+const relayVersion = "0.9.69"
 
 type envelope struct {
 	Version   int    `json:"version"`
