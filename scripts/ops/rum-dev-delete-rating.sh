@@ -9,17 +9,21 @@ k(){ if command -v k3s >/dev/null 2>&1;then sudo -n k3s kubectl "$@";else kubect
 [[ $(k get ns rum-dev-isolated -o 'jsonpath={.metadata.uid}') == 6804e79b-3000-42c1-b37e-f07a57252425 ]]||exit 78
 [[ $(k -n rum-dev-isolated get deployment rum-api -o 'jsonpath={.metadata.uid}') == b2b84090-8585-4d4d-9dc1-0b4a4c5b3138 ]]||exit 78
 [[ $(k -n rum-dev-isolated get svc rum-data-postgres -o 'jsonpath={.metadata.uid}') == b5b97fc9-9c44-44b0-b325-ac6973453abd ]]||exit 78
-[[ $(k -n rum-dev-isolated get pod rum-data-postgres-0 -o 'jsonpath={.metadata.uid}:{.status.podIP}') == 3ef7dbbb-5610-4405-a56f-85618070df4e:10.42.1.177 ]]||exit 78
+# Resolve the address only from the independently pinned DEV database pod identity.
+[[ $(k get ns rum-dev-isolated -o 'jsonpath={.metadata.uid}') == 6804e79b-3000-42c1-b37e-f07a57252425 ]]||exit 78
+[[ $(k -n rum-dev-isolated get pod rum-data-postgres-0 -o 'jsonpath={.metadata.uid}') == 3ef7dbbb-5610-4405-a56f-85618070df4e ]]||exit 78
+expected_db_ip=$(k -n rum-dev-isolated get pod rum-data-postgres-0 -o 'jsonpath={.status.podIP}')
+[[ $expected_db_ip =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]||exit 78
 [[ $(k -n rum-dev-isolated get ingress -o 'jsonpath={range .items[*].spec.rules[*]}{.host}{"\n"}{end}'|sort -u) == dev-rum.daisycloversoftware.uk ]]||exit 78
-k -n rum-dev-isolated exec -i deployment/rum-api -c php-fpm -- timeout 150s php /dev/stdin "$@" <<'PHP'
+k -n rum-dev-isolated exec -i deployment/rum-api -c php-fpm -- timeout 150s php /dev/stdin "$expected_db_ip" "$@" <<'PHP'
 <?php
 require 'vendor/autoload.php';$app=require 'bootstrap/app.php';$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 use Illuminate\Support\Facades\DB;use Illuminate\Support\Facades\Schema;
-[$file,$mode,$entity,$id]=$argv;$expected=$argv[4]??null;$operation=$argv[5]??null;
+[$file,$expectedDbIp,$mode,$entity,$id]=$argv;$expected=$argv[5]??null;$operation=$argv[6]??null;
 if(PHP_SAPI!=='cli'||!in_array($mode,['plan','apply','verify'],true)||!preg_match('/^[0-9a-z]{26}$/',$entity)||!preg_match('/^[0-9a-z]{26}$/',$id))throw new RuntimeException('Invalid exact-ID maintenance invocation');
 if(DB::getDriverName()!=='pgsql'||config('database.connections.pgsql.host')!=='rum-data-postgres'||config('database.connections.pgsql.database')!=='rum'||config('database.connections.pgsql.username')!=='rum_app')throw new RuntimeException('Not the authorised isolated DEV database configuration');
 $identity=DB::selectOne('SELECT current_database() AS db,current_user AS role,inet_server_addr() AS server,inet_server_port() AS port');
-if($identity->db!=='rum'||$identity->role!=='rum_app'||$identity->server!=='10.42.1.177'||(int)$identity->port!==5432)throw new RuntimeException('Actual PostgreSQL server is not the pinned isolated DEV instance');
+if($identity->db!=='rum'||$identity->role!=='rum_app'||$identity->server!==$expectedDbIp||(int)$identity->port!==5432)throw new RuntimeException('Actual PostgreSQL server is not the pinned isolated DEV instance');
 function canonicalHash($rows):string{$a=array_map(static fn($r)=>json_encode($r,JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR),$rows->all());sort($a,SORT_STRING);return hash('sha256',implode("\n",$a));}
 function selected(string $table,array $scope){return DB::table($table)->whereIn($scope[0],$scope[1]);}
 function guardState():array{return array_map(static fn($r)=>(array)$r,DB::select("SELECT c.relname,t.tgname,t.tgenabled,p.proname,pg_get_userbyid(p.proowner) AS owner,md5(pg_get_functiondef(p.oid)) AS hash FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid JOIN pg_proc p ON p.oid=t.tgfoid WHERE NOT t.tgisinternal AND (c.relname LIKE '%rating%' OR c.relname LIKE '%reputation%') ORDER BY c.relname,t.tgname"));}

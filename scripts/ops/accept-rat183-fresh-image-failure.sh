@@ -23,10 +23,16 @@ fi
 bash "$ops/check-rat181-protected-baseline.sh"
 k(){ if command -v k3s >/dev/null 2>&1;then sudo -n k3s kubectl "$@";else kubectl "$@";fi; }
 [[ $(k -n rum-dev-isolated get namespace rum-dev-isolated -o 'jsonpath={.metadata.uid}') == 6804e79b-3000-42c1-b37e-f07a57252425 ]]||exit 78
-k -n rum-dev-isolated exec -i deployment/rum-api -c php-fpm -- php <<'PHP'
+# Resolve the address only from the independently pinned DEV database pod identity.
+[[ $(k get ns rum-dev-isolated -o 'jsonpath={.metadata.uid}') == 6804e79b-3000-42c1-b37e-f07a57252425 ]]||exit 78
+[[ $(k -n rum-dev-isolated get pod rum-data-postgres-0 -o 'jsonpath={.metadata.uid}') == 3ef7dbbb-5610-4405-a56f-85618070df4e ]]||exit 78
+expected_db_ip=$(k -n rum-dev-isolated get pod rum-data-postgres-0 -o 'jsonpath={.status.podIP}')
+[[ $expected_db_ip =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]||exit 78
+k -n rum-dev-isolated exec -i deployment/rum-api -c php-fpm -- php /dev/stdin "$expected_db_ip" <<'PHP'
 <?php
 require 'vendor/autoload.php';$app=require 'bootstrap/app.php';$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();use Illuminate\Support\Facades\DB;
-DB::transaction(function(){DB::statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');$i=DB::selectOne('SELECT current_database() AS db,inet_server_addr() AS server');if($i->db!=='rum'||$i->server!=='10.42.1.177')throw new RuntimeException('Not pinned DEV');
+$expectedDbIp=$argv[1]??'';if(!filter_var($expectedDbIp,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4))throw new RuntimeException('Missing pinned DB identity');
+DB::transaction(function()use($expectedDbIp){DB::statement('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');$i=DB::selectOne('SELECT current_database() AS db,inet_server_addr() AS server');if($i->db!=='rum'||$i->server!==$expectedDbIp)throw new RuntimeException('Not pinned DEV');
 $ids=['01m0mw9hkbynssr7kbc0gk534j','01m7x6ez57zpsgbv486y9t0y9h','01m81mbmqvwr3d1nvfp9gkp3xf'];$rows=DB::table('entities')->whereIn('id',$ids)->orderBy('id')->get(['id','status','visibility','publication_state','version','updated_at','entity_type_id']);echo 'PROTECTED_ENTITY_CURRENT_METADATA '.$rows->toJson().PHP_EOL;
 $r=DB::table('entity_profile_revisions')->whereIn('entity_id',$ids)->where('occurred_at','>=','2026-11-25 13:12:00+00')->orderBy('occurred_at')->get(['id','entity_id','field_key','source','moderation_status','outcome','occurred_at','metadata']);echo 'INTERVENING_PROFILE_REVISION_METADATA '.$r->toJson().PHP_EOL;
 $event='01m7x799g070af1g4je8hh468v';if(DB::table('rating_events')->where('id',$event)->exists())throw new RuntimeException('Deleted event unexpectedly present');if(DB::table('rating_events')->where('id','01m81mdfc3af7x8xxn0mrvz1fq')->where('target_entity_id',$ids[2])->count()!==1)throw new RuntimeException('Protected rating missing');echo 'EXACT_DELETION_AND_SECOND_RATING_STILL_CORRECT'.PHP_EOL;
