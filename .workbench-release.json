@@ -1,0 +1,8 @@
+{
+  "version": "0.9.69",
+  "date": "2026-12-17",
+  "notes": [
+    "Preserve active sprint continuity in the embedded private relay guide and regression tests.",
+    "Resolve private database addresses from pinned deployment identities without weakening target guards."
+  ]
+}
