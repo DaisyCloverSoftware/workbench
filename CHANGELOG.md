@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.69 — 2026-12-17
+
+- Preserve active sprint continuity in the embedded private relay guide and regression tests.
+- Resolve private database addresses from pinned deployment identities without weakening target guards.
+
 ## 0.9.68 — 2026-11-13
 
 - Preserve executor-owned start, completion, timeout/interruption and process-result evidence independently of protected stdout/stderr availability.
